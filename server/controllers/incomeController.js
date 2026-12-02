@@ -1,29 +1,29 @@
 const incomeModel = require("../models/incomeModel");
+const { validateTransactionPayload } = require("../utils/validateTransaction");
 
 async function addIncome(req, res) {
     try {
         const user_id = req.user.user_id;
+        const { error, data } = validateTransactionPayload(req.body, "source");
 
-        const {
-            source,
-            amount,
-            income_date,
-            notes
-        } = req.body;
+        if (error) {
+            return res.status(400).json({ message: error });
+        }
 
-        await incomeModel.addIncome(
+        const result = await incomeModel.addIncome(
             user_id,
-            source,
-            amount,
-            income_date,
-            notes
+            data.label,
+            data.amount,
+            data.date,
+            data.notes
         );
 
         res.status(201).json({
-            message: "Income added successfully"
+            message: "Income added successfully",
+            income_id: result.insertId
         });
-
     } catch (err) {
+        console.error("Add income error:", err);
         res.status(500).json({
             error: err.message
         });
@@ -31,47 +31,36 @@ async function addIncome(req, res) {
 }
 
 async function getAllIncome(req, res) {
-
     try {
-
         const user_id = req.user.user_id;
-
         const income = await incomeModel.getAllIncome(user_id);
 
         res.status(200).json(income);
-
-    }
-
-    catch (err) {
-
+    } catch (err) {
+        console.error("Get all income error:", err);
         res.status(500).json({
             error: err.message
         });
-
     }
-
 }
+
 async function updateIncome(req, res) {
-
     try {
-
         const user_id = req.user.user_id;
         const income_id = req.params.id;
+        const { error, data } = validateTransactionPayload(req.body, "source");
 
-        const {
-            source,
-            amount,
-            income_date,
-            notes
-        } = req.body;
+        if (error) {
+            return res.status(400).json({ message: error });
+        }
 
         const result = await incomeModel.updateIncome(
             income_id,
             user_id,
-            source,
-            amount,
-            income_date,
-            notes
+            data.label,
+            data.amount,
+            data.date,
+            data.notes
         );
 
         if (result.affectedRows === 0) {
@@ -83,29 +72,20 @@ async function updateIncome(req, res) {
         res.json({
             message: "Income updated successfully"
         });
-
-    }
-
-    catch (err) {
-
+    } catch (err) {
+        console.error("Update income error:", err);
         res.status(500).json({
             error: err.message
         });
-
     }
+}
 
-};
 async function deleteIncome(req, res) {
-
     try {
-
         const user_id = req.user.user_id;
         const income_id = req.params.id;
 
-        const result = await incomeModel.deleteIncome(
-            income_id,
-            user_id
-        );
+        const result = await incomeModel.deleteIncome(income_id, user_id);
 
         if (result.affectedRows === 0) {
             return res.status(404).json({
@@ -116,20 +96,14 @@ async function deleteIncome(req, res) {
         res.json({
             message: "Income deleted successfully"
         });
-
-    }
-     catch (err) {
-    console.log("FULL ERROR:", err);
-
-    if (err.response) {
-        console.log("Status:", err.response.status);
-        console.log("Data:", err.response.data);
-        alert(JSON.stringify(err.response.data));
-    } else {
-        alert(err.message);
+    } catch (err) {
+        console.error("Delete income error:", err);
+        res.status(500).json({
+            error: err.message
+        });
     }
 }
-}
+
 module.exports = {
     addIncome,
     getAllIncome,

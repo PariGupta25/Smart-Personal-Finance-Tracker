@@ -4,170 +4,160 @@ import SummaryCard from "../components/SummaryCard";
 import api from "../services/api";
 import Charts from "../components/Charts";
 import "../styles/Dashboard.css";
-import "../styles/Auth.css";
+
+function formatDate(value) {
+  if (!value) return "";
+  return String(value).substring(0, 10);
+}
 
 function Dashboard() {
+  const [income, setIncome] = useState([]);
+  const [expense, setExpense] = useState([]);
+  const [errorMessage, setErrorMessage] = useState(null);
 
-    const [income, setIncome] = useState([]);
-    const [expense, setExpense] = useState([]);
+  useEffect(() => {
+    let active = true;
 
-    useEffect(() => {
-        fetchIncome();
-        fetchExpense();
-    }, []);
+    async function loadDashboardData() {
+      try {
+        const [incomeRes, expenseRes] = await Promise.all([
+          api.get("/income/all"),
+          api.get("/expense/all"),
+        ]);
 
-    async function fetchIncome() {
-        try {
-
-            const token = localStorage.getItem("token");
-
-            const response = await api.get("/income/all", {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            });
-
-            setIncome(response.data);
-
-        } catch (err) {
-            console.log(err);
+        if (active) {
+          setIncome(Array.isArray(incomeRes.data) ? incomeRes.data : []);
+          setExpense(Array.isArray(expenseRes.data) ? expenseRes.data : []);
+          setErrorMessage(null);
         }
+      } catch (err) {
+        if (active) {
+          setErrorMessage(
+            err?.response?.data?.message ||
+              err?.response?.data?.error ||
+              err?.message ||
+              "Failed to load dashboard data."
+          );
+        }
+      }
     }
 
-    async function fetchExpense() {
-        try {
+    loadDashboardData();
 
-            const token = localStorage.getItem("token");
+    return () => {
+      active = false;
+    };
+  }, []);
 
-            const response = await api.get("/expense/all", {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            });
+  const totalIncome = income.reduce(
+    (sum, item) => sum + Number(item.amount || 0),
+    0
+  );
 
-            setExpense(response.data);
+  const totalExpense = expense.reduce(
+    (sum, item) => sum + Number(item.amount || 0),
+    0
+  );
 
-        } catch (err) {
-            console.log(err);
-        }
-    }
+  const balance = totalIncome - totalExpense;
 
-    const totalIncome = income.reduce(
-        (sum, item) => sum + Number(item.amount),
-        0
-    );
+  return (
+    <>
+      <Sidebar />
 
-    const totalExpense = expense.reduce(
-        (sum, item) => sum + Number(item.amount),
-        0
-    );
+      <div className="dashboard-container">
+        <h1 className="dashboard-title">Dashboard</h1>
 
-    const balance = totalIncome - totalExpense;
+        {errorMessage && (
+          <div
+            style={{
+              padding: "10px 14px",
+              marginBottom: "20px",
+              background: "#fee2e2",
+              color: "#991b1b",
+              borderRadius: "6px",
+            }}
+          >
+            {errorMessage}
+          </div>
+        )}
 
-    return (
-        <>
-            <Sidebar />
+        <div className="cards">
+          <SummaryCard
+            title="Total Income"
+            amount={totalIncome}
+            color="green"
+          />
 
-            <div className="dashboard-container">
-                <h1 className="dashboard-title">Dashboard</h1>
+          <SummaryCard
+            title="Total Expense"
+            amount={totalExpense}
+            color="red"
+          />
 
-                <br />
+          <SummaryCard title="Balance" amount={balance} color="blue" />
+        </div>
 
-                <div className="cards">
+        <h2>Recent Income</h2>
 
-                    <SummaryCard
-                        title="Total Income"
-                        amount={totalIncome}
-                        color="green"
-                    />
+        <table>
+          <thead>
+            <tr>
+              <th>Source</th>
+              <th>Amount</th>
+              <th>Date</th>
+            </tr>
+          </thead>
 
-                    <SummaryCard
-                        title="Total Expense"
-                        amount={totalExpense}
-                        color="red"
-                    />
+          <tbody>
+            {income.length === 0 ? (
+              <tr>
+                <td colSpan="3">No income records yet.</td>
+              </tr>
+            ) : (
+              income.slice(0, 5).map((item) => (
+                <tr key={item.income_id}>
+                  <td>{item.source}</td>
+                  <td>₹ {item.amount}</td>
+                  <td>{formatDate(item.income_date)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
 
-                    <SummaryCard
-                        title="Balance"
-                        amount={balance}
-                        color="blue"
-                    />
-                </div>
+        <h2>Recent Expenses</h2>
 
-                <br />
-                <br />
+        <table>
+          <thead>
+            <tr>
+              <th>Category</th>
+              <th>Amount</th>
+              <th>Date</th>
+            </tr>
+          </thead>
 
-                <h2>Recent Income</h2>
+          <tbody>
+            {expense.length === 0 ? (
+              <tr>
+                <td colSpan="3">No expense records yet.</td>
+              </tr>
+            ) : (
+              expense.slice(0, 5).map((item) => (
+                <tr key={item.expense_id}>
+                  <td>{item.category}</td>
+                  <td>₹ {item.amount}</td>
+                  <td>{formatDate(item.expense_date)}</td>
+                </tr>
+              ))
+            )}
+          </tbody>
+        </table>
 
-                <table
-                    border="1"
-                    cellPadding="10"
-                    style={{
-                        width: "100%",
-                        borderCollapse: "collapse"
-                    }}
-                >
-                    <thead>
-                        <tr>
-                            <th>Source</th>
-                            <th>Amount</th>
-                            <th>Date</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        {income.slice(0, 5).map((item) => (
-                            <tr key={item.income_id}>
-                                <td>{item.source}</td>
-                                <td>₹ {item.amount}</td>
-                                <td>{item.income_date.substring(0, 10)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-
-                <br />
-                <br />
-
-                <h2>Recent Expenses</h2>
-
-                <table
-                    border="1"
-                    cellPadding="10"
-                    style={{
-                        width: "100%",
-                        borderCollapse: "collapse"
-                    }}
-                >
-                    <thead>
-                        <tr>
-                            <th>Category</th>
-                            <th>Amount</th>
-                            <th>Date</th>
-                        </tr>
-                    </thead>
-
-                    <tbody>
-                        {expense.slice(0, 5).map((item) => (
-                            <tr key={item.expense_id}>
-                                <td>{item.category}</td>
-                                <td>₹ {item.amount}</td>
-                                <td>{item.expense_date.substring(0, 10)}</td>
-                            </tr>
-                        ))}
-                    </tbody>
-                </table>
-                <br />
-                <br />
-
-                <Charts
-                    totalIncome={totalIncome}
-                    totalExpense={totalExpense}
-                />
-
-            </div>
-        </>
-    );
+        <Charts totalIncome={totalIncome} totalExpense={totalExpense} />
+      </div>
+    </>
+  );
 }
 
 export default Dashboard;

@@ -1,40 +1,56 @@
-const authRoutes = require("./routes/authRoutes");
 const express = require("express");
 const cors = require("cors");
-const authenticateToken = require("./middleware/authMiddleware");
+
+const authRoutes = require("./routes/authRoutes");
 const incomeRoutes = require("./routes/incomeRoutes");
 const expenseRoutes = require("./routes/expenseRoutes");
 const dashboardRoutes = require("./routes/dashboardRoutes");
+const authenticateToken = require("./middleware/authMiddleware");
+const db = require("./config/db");
 
 const app = express();
 
 // Middleware
 app.use(cors());
 app.use(express.json());
+
+// API Routes
 app.use("/api/auth", authRoutes);
 app.use("/api/income", incomeRoutes);
 app.use("/api/expense", expenseRoutes);
 app.use("/api/dashboard", dashboardRoutes);
-// Test route
-app.get("/", (req, res) => {
-    res.send("Finance Tracker Backend is Running ");
-});
 
-module.exports = app;
-//TEST ROUTE FOR DATABASE CONNECTION
-const db = require("./config/db");
+// Health / test routes
+app.get("/", (req, res) => {
+    res.send("Finance Tracker Backend is Running");
+});
 
 app.get("/test-db", async (req, res) => {
     try {
         const [rows] = await db.query("SELECT 1 + 1 AS result");
-        res.send(rows);
+        res.json(rows);
     } catch (err) {
-        res.status(500).send(err.message);
+        console.error("DB test error:", err);
+        res.status(500).json({ error: err.message || err.code || "Database connection failed" });
     }
 });
+
 app.get("/api/profile", authenticateToken, (req, res) => {
     res.json({
         message: "Welcome!",
         user: req.user
     });
 });
+
+// 404 handler
+app.use((req, res) => {
+    res.status(404).json({ message: "Route not found" });
+});
+
+// Global error handler
+app.use((err, req, res, next) => {
+    console.error("Unhandled server error:", err);
+    res.status(500).json({ error: err.message || "Internal server error" });
+});
+
+module.exports = app;

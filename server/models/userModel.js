@@ -2,7 +2,7 @@ const db = require("../config/db");
 
 async function createUser(full_name, email, password) {
     const sql = `
-        INSERT INTO users(full_name, email, password)
+        INSERT INTO users (full_name, email, password)
         VALUES (?, ?, ?)
     `;
 
@@ -14,10 +14,6 @@ async function createUser(full_name, email, password) {
 
     return result;
 }
-
-module.exports = {
-    createUser
-};
 
 async function findUserByEmail(email) {
     const sql = `
