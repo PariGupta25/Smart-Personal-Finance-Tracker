@@ -1,11 +1,10 @@
 # Smart Personal Finance Tracker
 
-A database-driven full-stack web application for managing personal income and expense records, visualizing cash flow, and tracking overall balance.
+A database-driven web application for managing personal income and expense records, visualizing cash flow, and tracking overall balance.
 
-## Skills & Technologies
+## Skills
 
-**Core Skills:** `MySQL` · `HTML` · `CSS` · `SQL` · `Responsive Web Design`  
-**Stack:** `React.js` · `Vite` · `Node.js` · `Express.js` · `Axios` · `JWT Authentication` · `Chart.js`
+`MySQL` · `HTML` · `CSS` · `SQL` · `Responsive Web Design`
 
 ## Project Highlights
 
@@ -16,18 +15,17 @@ A database-driven full-stack web application for managing personal income and ex
 
 ## Features
 
-- User Registration & Login (`bcrypt` password hashing & JWT Authentication)
-- Protected Client Routes & Automatic Token Handling
-- Add, Edit, and Delete Income
-- Add, Edit, and Delete Expenses
+- User Registration & Login
+- Add, Edit, and Delete Income Records
+- Add, Edit, and Delete Expense Records
 - Dashboard Summary (Total Income, Total Expense, Net Balance)
-- Income vs. Expense Bar Chart
+- Income vs. Expense Visual Chart
 - Recent Income & Expense Records
 - Logout Functionality
 
 ## Normalized MySQL Schema
 
-Defined in [`server/database/schema.sql`](server/database/schema.sql) and automatically verified/created on server startup:
+Defined in [`server/database/schema.sql`](server/database/schema.sql) and automatically verified/created on startup:
 
 - **`users`**: `user_id` (PK), `full_name`, `email` (UNIQUE), `password`, `created_at`
 - **`income`**: `income_id` (PK), `user_id` (FK -> `users.user_id` `ON DELETE CASCADE`), `source`, `amount`, `income_date`, `notes`, `created_at`
@@ -36,21 +34,15 @@ Defined in [`server/database/schema.sql`](server/database/schema.sql) and automa
 ## Project Structure
 
 ```text
-├── client/                  # React + Vite frontend
-│   ├── src/
-│   │   ├── components/      # Sidebar, SummaryCard, Charts, TransactionManager
-│   │   ├── pages/           # Login, Register, Dashboard, Income, Expense
-│   │   ├── services/        # Axios instance with auth interceptors
-│   │   └── styles/          # CSS stylesheets (Auth.css, Dashboard.css)
-│   └── package.json
-└── server/                  # Node.js + Express backend
-    ├── config/              # MySQL pool & automatic schema initialization (db.js)
-    ├── controllers/         # Request handlers & validation
+├── client/                  # Frontend web interface (HTML, CSS, UI pages)
+└── server/                  # Backend database operations & SQL queries
+    ├── config/              # MySQL connection pool & schema initialization (db.js)
+    ├── controllers/         # Request handling & input validation
     ├── database/            # MySQL schema (schema.sql)
-    ├── middleware/          # JWT verification middleware
+    ├── middleware/          # Access control middleware
     ├── models/              # Parameterized SQL queries
-    ├── routes/              # REST API routes
-    ├── tests/               # Backend API integration tests
+    ├── routes/              # Application routes
+    ├── tests/               # Database & endpoint tests
     └── utils/               # Shared validation helpers
 ```
 
@@ -61,7 +53,7 @@ Defined in [`server/database/schema.sql`](server/database/schema.sql) and automa
 - Node.js (v18+ recommended)
 - MySQL Server running locally
 
-### 1. Server
+### 1. Database & Server Setup
 
 Create `server/.env` based on `server/.env.example`:
 
@@ -71,7 +63,7 @@ DB_HOST=localhost
 DB_USER=root
 DB_PASSWORD=your_mysql_password
 DB_NAME=Finance_tracker
-JWT_SECRET=your_jwt_secret
+JWT_SECRET=your_secret_key
 ```
 
 ```bash
@@ -80,7 +72,7 @@ npm install
 npm start
 ```
 
-### 2. Client
+### 2. Client Setup
 
 ```bash
 cd client
@@ -88,24 +80,24 @@ npm install
 npm run dev
 ```
 
-## API Endpoints
+## Database & Application Operations
 
-- `POST /api/auth/register` — Register a new user
-- `POST /api/auth/login` — Authenticate and receive a JWT
+- `POST /api/auth/register` — Create a new user record
+- `POST /api/auth/login` — Authenticate an existing user
 - `GET /api/income/all` · `POST /api/income/add` · `PUT /api/income/update/:id` · `DELETE /api/income/delete/:id`
 - `GET /api/expense/all` · `POST /api/expense/add` · `PUT /api/expense/update/:id` · `DELETE /api/expense/delete/:id`
-- `GET /api/dashboard/summary` — Fetch aggregated total income, total expense, and balance
+- `GET /api/dashboard/summary` — Query aggregated total income, total expense, and balance
 - `GET /test-db` — Verify MySQL connectivity
 
 ## Verification
 
 ```bash
-# Frontend lint & build
+# Client lint & build
 cd client
 npm run lint
 npm run build
 
-# Backend API tests
+# Server tests
 cd ../server
 node --test tests/api.test.js
 ```
