@@ -59,6 +59,35 @@ function Login() {
     }
   }
 
+  async function handleDemoLogin() {
+    setErrorMessage("");
+    setLoading(true);
+    setWakingUp(false);
+
+    wakeTimerRef.current = setTimeout(() => {
+      setWakingUp(true);
+    }, 4000);
+
+    try {
+      const response = await api.post("/auth/demo");
+      localStorage.setItem("token", response.data.token);
+      if (response.data.user) {
+        localStorage.setItem("user", JSON.stringify(response.data.user));
+      }
+      navigate("/dashboard");
+    } catch (err) {
+      setErrorMessage(
+        err?.response?.data?.message ||
+          err?.response?.data?.error ||
+          "Could not start demo session."
+      );
+    } finally {
+      if (wakeTimerRef.current) clearTimeout(wakeTimerRef.current);
+      setWakingUp(false);
+      setLoading(false);
+    }
+  }
+
   return (
     <main className="auth-page">
       <div className="auth-container">
@@ -138,6 +167,25 @@ function Login() {
 
           <button type="submit" className="auth-submit" disabled={loading}>
             {loading ? "Signing in..." : "Sign In"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleDemoLogin}
+            disabled={loading}
+            style={{
+              width: "100%",
+              padding: "11px",
+              background: "#f1f5f9",
+              color: "#0f172a",
+              border: "1px solid #cbd5e1",
+              borderRadius: "8px",
+              fontSize: "0.92rem",
+              fontWeight: 600,
+              cursor: "pointer",
+            }}
+          >
+            Try Demo Account (Sample Data)
           </button>
         </form>
 

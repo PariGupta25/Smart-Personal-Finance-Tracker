@@ -51,6 +51,8 @@ function TransactionManager({
   const [items, setItems] = useState([]);
   const [editingId, setEditingId] = useState(null);
   const [month, setMonth] = useState("");
+  const [search, setSearch] = useState("");
+  const [sort, setSort] = useState("date_desc");
   const [form, setForm] = useState(initialForm);
   const [statusMessage, setStatusMessage] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
@@ -62,11 +64,33 @@ function TransactionManager({
   const dateInputId = useId();
   const notesInputId = useId();
   const monthInputId = useId();
+  const searchInputId = useId();
+  const sortSelectId = useId();
+
+  const buildQueryString = useCallback(
+    (selectedMonth, selectedSearch, selectedSort) => {
+      const params = new URLSearchParams();
+      if (selectedMonth) params.set("month", selectedMonth);
+      if (selectedSearch.trim()) params.set("search", selectedSearch.trim());
+      if (selectedSort) params.set("sort", selectedSort);
+      const str = params.toString();
+      return str ? `?${str}` : "";
+    },
+    []
+  );
 
   const fetchItems = useCallback(
-    async (selectedMonth = month) => {
+    async (
+      selectedMonth = month,
+      selectedSearch = search,
+      selectedSort = sort
+    ) => {
       try {
-        const query = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+        const query = buildQueryString(
+          selectedMonth,
+          selectedSearch,
+          selectedSort
+        );
         const response = await api.get(`/${endpoint}/all${query}`);
         setItems(Array.isArray(response.data) ? response.data : []);
         setErrorMessage(null);
@@ -76,7 +100,7 @@ function TransactionManager({
         );
       }
     },
-    [endpoint, month, title]
+    [buildQueryString, endpoint, month, search, sort, title]
   );
 
   useEffect(() => {
@@ -84,7 +108,7 @@ function TransactionManager({
 
     async function loadItems() {
       try {
-        const query = month ? `?month=${encodeURIComponent(month)}` : "";
+        const query = buildQueryString(month, search, sort);
         const response = await api.get(`/${endpoint}/all${query}`);
         if (active) {
           setItems(Array.isArray(response.data) ? response.data : []);
@@ -107,7 +131,7 @@ function TransactionManager({
     return () => {
       active = false;
     };
-  }, [endpoint, month, title]);
+  }, [buildQueryString, endpoint, month, search, sort, title]);
 
   function resetForm() {
     setForm({
@@ -142,7 +166,7 @@ function TransactionManager({
       }
 
       resetForm();
-      await fetchItems(month);
+      await fetchItems(month, search, sort);
     } catch (err) {
       setErrorMessage(
         getErrorMessage(err, `Failed to save ${title.toLowerCase()}.`)
@@ -152,9 +176,15 @@ function TransactionManager({
     }
   }
 
-  async function handleDelete(id) {
+  async function handleDelete(item) {
+    const confirmed = window.confirm(
+      `Delete "${item[labelField]}" (₹ ${formatCurrency(item.amount)})?`
+    );
+    if (!confirmed) return;
+
     setStatusMessage(null);
     setErrorMessage(null);
+    const id = item[idField];
 
     try {
       await api.delete(`/${endpoint}/delete/${id}`);
@@ -162,7 +192,7 @@ function TransactionManager({
         resetForm();
       }
       setStatusMessage(`${title} deleted successfully.`);
-      await fetchItems(month);
+      await fetchItems(month, search, sort);
     } catch (err) {
       setErrorMessage(
         getErrorMessage(err, `Failed to delete ${title.toLowerCase()}.`)
@@ -219,7 +249,8 @@ function TransactionManager({
           <div>
             <h1 className="dashboard-title">{title}</h1>
             <p className="page-subtitle">
-              Total ({month || "All Time"}): <strong>₹ {formatCurrency(totalAmount)}</strong>
+              Total ({month || "All Time"}):{" "}
+              <strong>₹ {formatCurrency(totalAmount)}</strong>
             </p>
           </div>
 
@@ -362,6 +393,37 @@ function TransactionManager({
         <section className="section-card">
           <div className="section-header">
             <h2 className="section-title">{title} History</h2>
+
+            <div className="toolbar">
+              <div className="form-field" style={{ minWidth: "190px" }}>
+                <label htmlFor={searchInputId} className="visually-hidden">
+                  Search {title}
+                </label>
+                <input
+                  id={searchInputId}
+                  type="search"
+                  placeholder={`Search ${labelTitle.toLowerCase()} or notes...`}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="form-field">
+                <label htmlFor={sortSelectId} className="visually-hidden">
+                  Sort {title}
+                </label>
+                <select
+                  id={sortSelectId}
+                  value={sort}
+                  onChange={(e) => setSort(e.target.value)}
+                >
+                  <option value="date_desc">Newest First</option>
+                  <option value="date_asc">Oldest First</option>
+                  <option value="amount_desc">Highest Amount</option>
+                  <option value="amount_asc">Lowest Amount</option>
+                </select>
+              </div>
+            </div>
           </div>
 
           <div
@@ -408,7 +470,7 @@ function TransactionManager({
                           <button
                             type="button"
                             className="btn btn-danger"
-                            onClick={() => handleDelete(item[idField])}
+                            onClick={() => handleDelete(item)}
                           >
                             Delete
                           </button>

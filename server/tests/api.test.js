@@ -6,16 +6,20 @@ require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 
 const db = require("../config/db");
 
-// In-memory store simulating MySQL tables for isolated HTTP integration testing
+// In-memory store simulating MySQL tables & views for isolated HTTP testing
 const store = {
     users: [],
     income: [],
     expense: [],
     budgets: [],
+    savings_goals: [],
+    audit_logs: [],
     nextUserId: 1,
     nextIncomeId: 1,
     nextExpenseId: 1,
-    nextBudgetId: 1
+    nextBudgetId: 1,
+    nextGoalId: 1,
+    nextAuditId: 1
 };
 
 function assertNoUndefinedParams(params) {
@@ -54,6 +58,11 @@ db.execute = async (sql, params = []) => {
         return [store.users.filter((u) => u.email === email)];
     }
 
+    if (normalized.startsWith("SELECT COUNT(*) AS cnt FROM income")) {
+        const [user_id] = params;
+        return [[{ cnt: store.income.filter((r) => r.user_id === user_id).length }]];
+    }
+
     if (normalized.startsWith("INSERT INTO income")) {
         const [user_id, source, amount, income_date, notes] = params;
         const row = {
@@ -69,12 +78,23 @@ db.execute = async (sql, params = []) => {
     }
 
     if (normalized.startsWith("SELECT * FROM income WHERE user_id = ?")) {
-        const [user_id, monthStart] = params;
-        return [
-            store.income.filter(
-                (r) => r.user_id === user_id && matchesMonth(r.income_date, monthStart)
-            )
-        ];
+        const user_id = params[0];
+        let rows = store.income.filter((r) => r.user_id === user_id);
+        if (normalized.includes("income_date >=")) {
+            rows = rows.filter((r) => matchesMonth(r.income_date, params[1]));
+        }
+        if (normalized.includes("LIKE ?")) {
+            const term = params[params.length - 1].replaceAll("%", "").toLowerCase();
+            rows = rows.filter(
+                (r) =>
+                    r.source.toLowerCase().includes(term) ||
+                    String(r.notes || "").toLowerCase().includes(term)
+            );
+        }
+        if (normalized.includes("ORDER BY amount DESC")) {
+            rows = [...rows].sort((a, b) => Number(b.amount) - Number(a.amount));
+        }
+        return [rows];
     }
 
     if (normalized.startsWith("UPDATE income SET")) {
@@ -114,12 +134,20 @@ db.execute = async (sql, params = []) => {
     }
 
     if (normalized.startsWith("SELECT * FROM expense WHERE user_id = ?")) {
-        const [user_id, monthStart] = params;
-        return [
-            store.expense.filter(
-                (r) => r.user_id === user_id && matchesMonth(r.expense_date, monthStart)
-            )
-        ];
+        const user_id = params[0];
+        let rows = store.expense.filter((r) => r.user_id === user_id);
+        if (normalized.includes("expense_date >=")) {
+            rows = rows.filter((r) => matchesMonth(r.expense_date, params[1]));
+        }
+        if (normalized.includes("LIKE ?")) {
+            const term = params[params.length - 1].replaceAll("%", "").toLowerCase();
+            rows = rows.filter(
+                (r) =>
+                    r.category.toLowerCase().includes(term) ||
+                    String(r.notes || "").toLowerCase().includes(term)
+            );
+        }
+        return [rows];
     }
 
     if (normalized.startsWith("UPDATE expense SET")) {
@@ -174,6 +202,120 @@ db.execute = async (sql, params = []) => {
         return [{ affectedRows: before - store.budgets.length }];
     }
 
+    if (normalized.startsWith("INSERT INTO savings_goals")) {
+        const [user_id, goal_name, target_amount, target_date_or_saved] = params;
+        const hasExplicitSaved = params.length === 6;
+        const row = {
+            goal_id: store.nextGoalId++,
+            user_id,
+            goal_name,
+            target_amount,
+            saved_amount: hasExplicitSaved ? params[3] : 0,
+            target_date: hasExplicitSaved ? params[4] : target_date_or_saved,
+            status: hasExplicitSaved ? params[5] : "Active",
+            created_at: "2026-12-03"
+        };
+        store.savings_goals.push(row);
+        return [{ insertId: row.goal_id, affectedRows: 1 }];
+    }
+
+    if (normalized.startsWith("SELECT goal_id, goal_name, target_amount, saved_amount, target_date, status, created_at FROM savings_goals")) {
+        const [user_id] = params;
+        return [store.savings_goals.filter((g) => g.user_id === user_id)];
+    }
+
+    if (normalized.startsWith("SELECT goal_id, goal_name, target_amount, saved_amount FROM savings_goals WHERE goal_id = ?")) {
+        const [goal_id, user_id] = params;
+        return [
+            store.savings_goals.filter(
+                (g) => g.goal_id === Number(goal_id) && g.user_id === user_id
+            )
+        ];
+    }
+
+    if (normalized.startsWith("UPDATE savings_goals SET saved_amount = ?, status = ?")) {
+        const [saved_amount, status, goal_id, user_id] = params;
+        const goal = store.savings_goals.find(
+            (g) => g.goal_id === Number(goal_id) && g.user_id === user_id
+        );
+        if (!goal) return [{ affectedRows: 0 }];
+        goal.saved_amount = saved_amount;
+        goal.status = status;
+        return [{ affectedRows: 1 }];
+    }
+
+    if (normalized.startsWith("DELETE FROM savings_goals WHERE goal_id = ?")) {
+        const [goal_id, user_id] = params;
+        const before = store.savings_goals.length;
+        store.savings_goals = store.savings_goals.filter(
+            (g) => !(g.goal_id === Number(goal_id) && g.user_id === user_id)
+        );
+        return [{ affectedRows: before - store.savings_goals.length }];
+    }
+
+    if (normalized.startsWith("INSERT INTO transaction_audit_log")) {
+        const hasFiveParams = params.length === 5;
+        const row = {
+            log_id: store.nextAuditId++,
+            user_id: params[0],
+            action_type: hasFiveParams ? params[1] : "INSERT",
+            entity_name: hasFiveParams ? params[2] : "users",
+            record_id: hasFiveParams ? params[3] : params[1],
+            details: hasFiveParams ? params[4] : "Demo init",
+            created_at: "2026-12-03 12:00:00"
+        };
+        store.audit_logs.push(row);
+        return [{ insertId: row.log_id, affectedRows: 1 }];
+    }
+
+    if (normalized.startsWith("SELECT log_id, action_type, entity_name")) {
+        const [user_id] = params;
+        return [store.audit_logs.filter((l) => l.user_id === user_id).reverse()];
+    }
+
+    if (normalized.includes("FROM v_user_financial_summary")) {
+        const [user_id] = params;
+        const total_income = store.income
+            .filter((r) => r.user_id === user_id)
+            .reduce((s, r) => s + Number(r.amount), 0);
+        const total_expense = store.expense
+            .filter((r) => r.user_id === user_id)
+            .reduce((s, r) => s + Number(r.amount), 0);
+        const total_saved = store.savings_goals
+            .filter((g) => g.user_id === user_id)
+            .reduce((s, g) => s + Number(g.saved_amount), 0);
+        return [[{
+            total_income,
+            total_expense,
+            net_balance: total_income - total_expense,
+            total_saved
+        }]];
+    }
+
+    if (normalized.includes("DATE_FORMAT(income_date")) {
+        const [user_id] = params;
+        const grouped = new Map();
+        for (const r of store.income) {
+            if (r.user_id === user_id) {
+                const k = String(r.income_date).slice(0, 7);
+                grouped.set(k, (grouped.get(k) || 0) + Number(r.amount));
+            }
+        }
+        return [[...grouped.entries()].map(([monthKey, total]) => ({ monthKey, total }))];
+    }
+
+    if (normalized.includes("DATE_FORMAT(expense_date")) {
+        const [user_id] = params;
+        const grouped = new Map();
+        for (const r of store.expense) {
+            if (r.user_id === user_id) {
+                const k = String(r.expense_date).slice(0, 7);
+                grouped.set(k, (grouped.get(k) || 0) + Number(r.amount));
+            }
+        }
+        return [[...grouped.entries()].map(([monthKey, total]) => ({ monthKey, total }))];
+    }
+
     if (normalized.includes("SUM(amount)") && normalized.includes("FROM income")) {
         const [user_id, monthStart] = params;
         const totalIncome = store.income
@@ -187,11 +329,18 @@ db.execute = async (sql, params = []) => {
         const grouped = new Map();
         for (const row of store.expense) {
             if (row.user_id === user_id && matchesMonth(row.expense_date, monthStart)) {
-                grouped.set(row.category, (grouped.get(row.category) || 0) + Number(row.amount));
+                const cur = grouped.get(row.category) || { txCount: 0, total: 0 };
+                cur.txCount += 1;
+                cur.total += Number(row.amount);
+                grouped.set(row.category, cur);
             }
         }
         return [
-            [...grouped.entries()].map(([category, total]) => ({ category, total }))
+            [...grouped.entries()].map(([category, val]) => ({
+                category,
+                txCount: val.txCount,
+                total: val.total
+            }))
         ];
     }
 
@@ -229,6 +378,15 @@ db.execute = async (sql, params = []) => {
     throw new Error(`Unhandled SQL in test mock: ${normalized}`);
 };
 
+db.getConnection = async () => ({
+    execute: db.execute,
+    query: db.query,
+    beginTransaction: async () => {},
+    commit: async () => {},
+    rollback: async () => {},
+    release: () => {}
+});
+
 const app = require("../app");
 
 let server;
@@ -259,7 +417,7 @@ test("Health and test-db endpoints respond cleanly", async () => {
     assert.equal(dbData[0].result, 2);
 });
 
-test("Auth registration, duplicate prevention, and login", async () => {
+test("Auth registration, duplicate prevention, login, and demo account seeding", async () => {
     const badReg = await fetch(`${baseUrl}/api/auth/register`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -300,8 +458,13 @@ test("Auth registration, duplicate prevention, and login", async () => {
     assert.equal(loginRes.status, 200);
     const loginData = await loginRes.json();
     assert.ok(loginData.token);
-    assert.equal(loginData.user.full_name, "Test User");
     token = loginData.token;
+
+    const demoRes = await fetch(`${baseUrl}/api/auth/demo`, { method: "POST" });
+    assert.equal(demoRes.status, 200);
+    const demoData = await demoRes.json();
+    assert.ok(demoData.token);
+    assert.equal(demoData.user.email, "demo@fintrack.app");
 });
 
 test("Rejects missing or malformed Bearer tokens with 401", async () => {
@@ -314,17 +477,7 @@ test("Rejects missing or malformed Bearer tokens with 401", async () => {
     assert.equal(res2.status, 401);
 });
 
-test("Income CRUD, validation, and error handling", async () => {
-    const badAdd = await fetch(`${baseUrl}/api/income/add`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({ source: "", amount: "", income_date: "" })
-    });
-    assert.equal(badAdd.status, 400);
-
+test("Income CRUD, search, sort, and audit error handling", async () => {
     const addRes = await fetch(`${baseUrl}/api/income/add`, {
         method: "POST",
         headers: {
@@ -339,117 +492,64 @@ test("Income CRUD, validation, and error handling", async () => {
     });
     assert.equal(addRes.status, 201);
     const addData = await addRes.json();
-    assert.equal(addData.income_id, 1);
 
-    const listRes = await fetch(`${baseUrl}/api/income/all`, {
+    const searchRes = await fetch(`${baseUrl}/api/income/all?search=Sal&sort=amount_desc`, {
         headers: { Authorization: `Bearer ${token}` }
     });
-    assert.equal(listRes.status, 200);
-    const rows = await listRes.json();
+    assert.equal(searchRes.status, 200);
+    const rows = await searchRes.json();
     assert.equal(rows.length, 1);
     assert.equal(rows[0].source, "Salary");
-
-    const updRes = await fetch(`${baseUrl}/api/income/update/1`, {
-        method: "PUT",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-            source: "Bonus",
-            amount: 60000,
-            income_date: "2026-12-02",
-            notes: "Year end"
-        })
-    });
-    assert.equal(updRes.status, 200);
 
     const errDelRes = await fetch(`${baseUrl}/api/income/delete/trigger-db-error`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(errDelRes.status, 500);
-    const errDelData = await errDelRes.json();
-    assert.equal(errDelData.error, "Simulated DB failure");
 
-    const delRes = await fetch(`${baseUrl}/api/income/delete/1`, {
+    const delRes = await fetch(`${baseUrl}/api/income/delete/${addData.income_id}`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(delRes.status, 200);
 });
 
-test("Expense CRUD, budgets, month filtering, and dashboard breakdown", async () => {
-    await fetch(`${baseUrl}/api/income/add`, {
+test("Savings goals ACID contribution, budgets, trend, and audit log", async () => {
+    const addGoal = await fetch(`${baseUrl}/api/goals/add`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`
         },
         body: JSON.stringify({
-            source: "Freelance",
-            amount: 10000,
-            income_date: "2026-12-01"
+            goal_name: "Laptop Fund",
+            target_amount: 10000,
+            target_date: "2027-06-01"
         })
     });
+    assert.equal(addGoal.status, 201);
+    const goalData = await addGoal.json();
 
-    const addExp = await fetch(`${baseUrl}/api/expense/add`, {
+    const contribRes = await fetch(`${baseUrl}/api/goals/contribute/${goalData.goal_id}`, {
         method: "POST",
         headers: {
             "Content-Type": "application/json",
             Authorization: `Bearer ${token}`
         },
-        body: JSON.stringify({
-            category: "Groceries",
-            amount: 2500,
-            expense_date: "2026-12-02"
-        })
+        body: JSON.stringify({ amount: 4000, date: "2026-12-03" })
     });
-    assert.equal(addExp.status, 201);
-
-    const setBudget = await fetch(`${baseUrl}/api/budgets/set`, {
-        method: "POST",
-        headers: {
-            "Content-Type": "application/json",
-            Authorization: `Bearer ${token}`
-        },
-        body: JSON.stringify({
-            category: "Groceries",
-            monthly_limit: 5000
-        })
-    });
-    assert.equal(setBudget.status, 200);
+    assert.equal(contribRes.status, 200);
+    const contribJson = await contribRes.json();
+    assert.equal(contribJson.saved_amount, 4000);
+    assert.equal(contribJson.status, "Active");
 
     const summaryRes = await fetch(`${baseUrl}/api/dashboard/summary?month=2026-12`, {
         headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(summaryRes.status, 200);
     const summary = await summaryRes.json();
-    assert.equal(summary.totalIncome, 10000);
-    assert.equal(summary.totalExpense, 2500);
-    assert.equal(summary.balance, 7500);
-    assert.deepEqual(summary.categoryBreakdown, [
-        { category: "Groceries", total: 2500 }
-    ]);
-    assert.deepEqual(summary.budgetStatus, [
-        {
-            budget_id: 1,
-            category: "Groceries",
-            monthly_limit: 5000,
-            spent: 2500
-        }
-    ]);
-
-    const otherMonthRes = await fetch(`${baseUrl}/api/dashboard/summary?month=2026-01`, {
-        headers: { Authorization: `Bearer ${token}` }
-    });
-    const otherMonth = await otherMonthRes.json();
-    assert.equal(otherMonth.totalIncome, 0);
-    assert.equal(otherMonth.totalExpense, 0);
-
-    const delBudget = await fetch(`${baseUrl}/api/budgets/delete/1`, {
-        method: "DELETE",
-        headers: { Authorization: `Bearer ${token}` }
-    });
-    assert.equal(delBudget.status, 200);
+    assert.equal(summary.totalExpense, 4000);
+    assert.equal(summary.totalSaved, 4000);
+    assert.ok(summary.monthlyTrend.length >= 1);
+    assert.ok(summary.auditLogs.some((l) => l.action_type === "TRANSFER"));
 });

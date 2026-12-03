@@ -33,8 +33,8 @@ async function addExpense(req, res) {
 async function getAllExpenses(req, res) {
     try {
         const user_id = req.user.user_id;
-        const { month } = req.query;
-        const expenses = await expenseModel.getAllExpenses(user_id, month);
+        const { month, search, sort } = req.query;
+        const expenses = await expenseModel.getAllExpenses(user_id, month, search, sort);
 
         res.status(200).json(expenses);
     } catch (err) {

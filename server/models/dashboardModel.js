@@ -1,4 +1,5 @@
 const db = require("../config/db");
+const { getRecentAuditLogs } = require("./auditModel");
 
 function buildMonthFilter(column, month) {
     if (month && /^\d{4}-\d{2}$/.test(month)) {
@@ -30,7 +31,7 @@ async function getSummary(user_id, month) {
     );
 
     const [categoryRows] = await db.execute(
-        `SELECT category, IFNULL(SUM(amount), 0) AS total
+        `SELECT category, COUNT(*) AS txCount, IFNULL(SUM(amount), 0) AS total
          FROM expense
          WHERE user_id = ? ${expFilter.clause}
          GROUP BY category
@@ -38,7 +39,6 @@ async function getSummary(user_id, month) {
         [user_id, ...expFilter.params]
     );
 
-    // Budget comparison uses selected month or current calendar month
     const budgetMonth = month && /^\d{4}-\d{2}$/.test(month)
         ? month
         : new Date().toISOString().slice(0, 7);
@@ -62,6 +62,50 @@ async function getSummary(user_id, month) {
         [budgetStart, budgetStart, user_id]
     );
 
+    // 6-month trend using SQL DATE_FORMAT + GROUP BY
+    const [incTrendRows] = await db.execute(
+        `SELECT DATE_FORMAT(income_date, '%Y-%m') AS monthKey, IFNULL(SUM(amount), 0) AS total
+         FROM income
+         WHERE user_id = ?
+         GROUP BY DATE_FORMAT(income_date, '%Y-%m')
+         ORDER BY monthKey DESC
+         LIMIT 6`,
+        [user_id]
+    );
+
+    const [expTrendRows] = await db.execute(
+        `SELECT DATE_FORMAT(expense_date, '%Y-%m') AS monthKey, IFNULL(SUM(amount), 0) AS total
+         FROM expense
+         WHERE user_id = ?
+         GROUP BY DATE_FORMAT(expense_date, '%Y-%m')
+         ORDER BY monthKey DESC
+         LIMIT 6`,
+        [user_id]
+    );
+
+    const trendMap = new Map();
+    for (const row of incTrendRows) {
+        trendMap.set(row.monthKey, { month: row.monthKey, income: Number(row.total), expense: 0 });
+    }
+    for (const row of expTrendRows) {
+        const entry = trendMap.get(row.monthKey) || { month: row.monthKey, income: 0, expense: 0 };
+        entry.expense = Number(row.total);
+        trendMap.set(row.monthKey, entry);
+    }
+    const monthlyTrend = [...trendMap.values()]
+        .sort((a, b) => a.month.localeCompare(b.month))
+        .slice(-6);
+
+    // Query SQL View for overall lifetime totals & savings
+    const [viewRows] = await db.execute(
+        `SELECT total_income, total_expense, net_balance, total_saved
+         FROM v_user_financial_summary
+         WHERE user_id = ?`,
+        [user_id]
+    );
+
+    const auditLogs = await getRecentAuditLogs(user_id, 10);
+
     const totalIncome = Number(income.totalIncome);
     const totalExpense = Number(expense.totalExpense);
 
@@ -69,8 +113,10 @@ async function getSummary(user_id, month) {
         totalIncome,
         totalExpense,
         balance: totalIncome - totalExpense,
+        totalSaved: Number(viewRows[0]?.total_saved || 0),
         categoryBreakdown: categoryRows.map((row) => ({
             category: row.category,
+            txCount: Number(row.txCount || 0),
             total: Number(row.total)
         })),
         budgetStatus: budgetRows.map((row) => ({
@@ -78,7 +124,9 @@ async function getSummary(user_id, month) {
             category: row.category,
             monthly_limit: Number(row.monthly_limit),
             spent: Number(row.spent)
-        }))
+        })),
+        monthlyTrend,
+        auditLogs
     };
 }
 
