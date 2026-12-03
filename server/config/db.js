@@ -11,9 +11,11 @@ const dbConfig = {
     waitForConnections: true,
     connectionLimit: 10,
     dateStrings: true,
-    ...(process.env.DB_SSL === "true"
-        ? { ssl: { rejectUnauthorized: false } }
-        : {})
+    ...(process.env.DB_SSL === "strict"
+        ? { ssl: { minVersion: "TLSv1.2", rejectUnauthorized: true } }
+        : process.env.DB_SSL === "true"
+            ? { ssl: { rejectUnauthorized: false } }
+            : {})
 };
 
 const pool = mysql.createPool(dbConfig);
