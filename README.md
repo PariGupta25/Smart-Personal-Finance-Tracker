@@ -16,11 +16,13 @@ A database-driven web application for managing personal income and expense recor
 ## Features
 
 - User Registration & Login
-- Add, Edit, and Delete Income Records
-- Add, Edit, and Delete Expense Records
+- Add, Edit, and Delete Income & Expense Records
+- Month-Wise Filtering & CSV Export
 - Dashboard Summary (Total Income, Total Expense, Net Balance)
-- Income vs. Expense Visual Chart
+- Income vs. Expense Visual Chart & Category-Wise Expense Breakdown
+- Monthly Category Budgets with SQL `LEFT JOIN` Spending Tracking
 - Recent Income & Expense Records
+- Responsive Desktop & Mobile Web Interface
 - Logout Functionality
 
 ## Normalized MySQL Schema
@@ -30,6 +32,7 @@ Defined in [`server/database/schema.sql`](server/database/schema.sql) and automa
 - **`users`**: `user_id` (PK), `full_name`, `email` (UNIQUE), `password`, `created_at`
 - **`income`**: `income_id` (PK), `user_id` (FK -> `users.user_id` `ON DELETE CASCADE`), `source`, `amount`, `income_date`, `notes`, `created_at`
 - **`expense`**: `expense_id` (PK), `user_id` (FK -> `users.user_id` `ON DELETE CASCADE`), `category`, `amount`, `expense_date`, `notes`, `created_at`
+- **`budgets`**: `budget_id` (PK), `user_id` (FK -> `users.user_id` `ON DELETE CASCADE`), `category`, `monthly_limit`, `created_at` (`UNIQUE (user_id, category)`)
 
 ## Project Structure
 

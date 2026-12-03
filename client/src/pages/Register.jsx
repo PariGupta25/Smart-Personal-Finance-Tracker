@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import BrandLogo from "../components/BrandLogo";
 import api from "../services/api";
 import "../styles/Auth.css";
 
@@ -11,13 +12,27 @@ function Register() {
     email: "",
     password: "",
   });
+  const [showPassword, setShowPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [loading, setLoading] = useState(false);
+  const [wakingUp, setWakingUp] = useState(false);
+  const wakeTimerRef = useRef(null);
+
+  useEffect(() => {
+    return () => {
+      if (wakeTimerRef.current) clearTimeout(wakeTimerRef.current);
+    };
+  }, []);
 
   async function handleRegister(e) {
     e.preventDefault();
     setErrorMessage("");
     setLoading(true);
+    setWakingUp(false);
+
+    wakeTimerRef.current = setTimeout(() => {
+      setWakingUp(true);
+    }, 4000);
 
     try {
       await api.post("/auth/register", form);
@@ -33,76 +48,120 @@ function Register() {
         setErrorMessage("Cannot reach server. Make sure the backend is running.");
       }
     } finally {
+      if (wakeTimerRef.current) clearTimeout(wakeTimerRef.current);
+      setWakingUp(false);
       setLoading(false);
     }
   }
 
   return (
-    <div className="auth-container">
-      <h2 style={{ textAlign: "center", marginBottom: "20px" }}>Register</h2>
-
-      {errorMessage && (
-        <div
-          style={{
-            padding: "10px",
-            marginBottom: "14px",
-            background: "#fee2e2",
-            color: "#991b1b",
-            borderRadius: "6px",
-            fontSize: "14px",
-          }}
-        >
-          {errorMessage}
+    <main className="auth-page">
+      <div className="auth-container">
+        <div className="auth-header">
+          <BrandLogo />
+          <div>
+            <h1 className="auth-title">Create your account</h1>
+            <p className="auth-subtitle">
+              Start tracking your personal finances in minutes
+            </p>
+          </div>
         </div>
-      )}
 
-      <form onSubmit={handleRegister}>
-        <input
-          type="text"
-          placeholder="Full Name"
-          value={form.full_name}
-          onChange={(e) => setForm({ ...form, full_name: e.target.value })}
-          required
-          style={{ width: "100%", padding: "10px" }}
-        />
+        {errorMessage && (
+          <div className="auth-alert auth-alert-error" role="alert">
+            {errorMessage}
+          </div>
+        )}
 
-        <input
-          type="email"
-          placeholder="Email"
-          value={form.email}
-          onChange={(e) => setForm({ ...form, email: e.target.value })}
-          required
-          style={{ width: "100%", padding: "10px" }}
-        />
+        {wakingUp && (
+          <div className="auth-alert auth-alert-info" role="status">
+            Waking up the server (free hosting cold start can take ~30s)... please wait.
+          </div>
+        )}
 
-        <input
-          type="password"
-          placeholder="Password"
-          value={form.password}
-          onChange={(e) => setForm({ ...form, password: e.target.value })}
-          required
-          style={{ width: "100%", padding: "10px" }}
-        />
+        <form className="auth-form" onSubmit={handleRegister}>
+          <div className="field">
+            <label htmlFor="register-name">Full Name</label>
+            <input
+              id="register-name"
+              name="full_name"
+              type="text"
+              autoComplete="name"
+              enterKeyHint="next"
+              placeholder="Pari Gupta"
+              value={form.full_name}
+              onChange={(e) => setForm({ ...form, full_name: e.target.value })}
+              required
+            />
+            <div className="error-msg">Please enter your full name.</div>
+          </div>
 
-        <button
-          type="submit"
-          disabled={loading}
-          style={{
-            width: "100%",
-            padding: "10px",
-            marginTop: "10px",
-          }}
-        >
-          {loading ? "Registering..." : "Register"}
-        </button>
-      </form>
+          <div className="field">
+            <label htmlFor="register-email">Email Address</label>
+            <span id="register-email-hint" className="hint">
+              Format: you@example.com
+            </span>
+            <input
+              id="register-email"
+              name="email"
+              type="email"
+              autoComplete="username"
+              spellCheck={false}
+              enterKeyHint="next"
+              aria-describedby="register-email-hint"
+              placeholder="you@example.com"
+              value={form.email}
+              onChange={(e) => setForm({ ...form, email: e.target.value })}
+              required
+            />
+            <div className="error-msg">
+              Please enter a valid email address.
+            </div>
+          </div>
 
-      <br />
+          <div className="field">
+            <label htmlFor="register-password">Password</label>
+            <span id="register-password-hint" className="hint">
+              Minimum 6 characters recommended
+            </span>
+            <div className="password-wrapper">
+              <input
+                id="register-password"
+                name="password"
+                type={showPassword ? "text" : "password"}
+                autoComplete="new-password"
+                enterKeyHint="done"
+                minLength={6}
+                aria-describedby="register-password-hint"
+                placeholder="Create a password"
+                value={form.password}
+                onChange={(e) => setForm({ ...form, password: e.target.value })}
+                required
+              />
+              <button
+                type="button"
+                className="password-toggle"
+                onClick={() => setShowPassword((prev) => !prev)}
+                aria-label={showPassword ? "Hide password" : "Show password"}
+              >
+                {showPassword ? "Hide" : "Show"}
+              </button>
+            </div>
+            <div className="error-msg">
+              Please enter at least 6 characters.
+            </div>
+          </div>
 
-      <p style={{ textAlign: "center" }}>
-        Already have an account? <Link to="/">Login</Link>
-      </p>
-    </div>
+          <button type="submit" className="auth-submit" disabled={loading}>
+            {loading ? "Creating account..." : "Create Account"}
+          </button>
+        </form>
+
+        <p className="auth-footer">
+          Already have an account? <Link to="/">Sign in</Link>
+        </p>
+      </div>
+    </main>
   );
 }
 

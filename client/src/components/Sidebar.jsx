@@ -1,78 +1,116 @@
-import { NavLink, useNavigate } from "react-router-dom";
+import { useEffect, useRef } from "react";
+import { Link, NavLink, useNavigate } from "react-router-dom";
+import BrandLogo from "./BrandLogo";
+
+function getStoredUser() {
+  try {
+    const raw = localStorage.getItem("user");
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
 
 function Sidebar() {
   const navigate = useNavigate();
+  const menuRef = useRef(null);
+  const user = getStoredUser();
+
+  useEffect(() => {
+    const menuEl = menuRef.current;
+    if (!menuEl) return;
+
+    const mediaQuery = window.matchMedia("(max-width: 860px)");
+
+    function syncPopoverMode() {
+      if (mediaQuery.matches) {
+        menuEl.setAttribute("popover", "auto");
+      } else {
+        menuEl.removeAttribute("popover");
+      }
+    }
+
+    syncPopoverMode();
+    mediaQuery.addEventListener("change", syncPopoverMode);
+    return () => mediaQuery.removeEventListener("change", syncPopoverMode);
+  }, []);
+
+  function closeMobileMenu() {
+    const menuEl = menuRef.current;
+    if (menuEl && menuEl.hasAttribute("popover") && typeof menuEl.hidePopover === "function") {
+      try {
+        menuEl.hidePopover();
+      } catch {
+        // Ignore if already closed
+      }
+    }
+  }
 
   function logout() {
+    closeMobileMenu();
     localStorage.removeItem("token");
+    localStorage.removeItem("user");
     navigate("/");
   }
 
-  const linkStyle = ({ isActive }) => ({
-    color: "white",
-    textDecoration: "none",
-    display: "block",
-    padding: "10px 12px",
-    borderRadius: "6px",
-    background: isActive ? "#2563eb" : "transparent",
-    marginBottom: "8px",
-  });
-
   return (
-    <div
-      style={{
-        width: "220px",
-        height: "100vh",
-        background: "#1f2937",
-        color: "white",
-        position: "fixed",
-        left: 0,
-        top: 0,
-        padding: "20px",
-      }}
-    >
-      <h2
-        style={{
-          color: "#ffffff",
-          fontWeight: "bold",
-          fontSize: "24px",
-          marginBottom: "20px",
-        }}
-      >
-        💰 Finance Tracker
-      </h2>
+    <header className="site-header">
+      <div className="header-inner">
+        <Link className="brand-link" to="/dashboard" onClick={closeMobileMenu}>
+          <BrandLogo theme="light" />
+        </Link>
 
-      <hr style={{ margin: "20px 0", borderColor: "#374151" }} />
+        <nav className="site-nav" aria-label="Primary">
+          <button
+            className="menu-button"
+            type="button"
+            popoverTarget="site-menu"
+            popoverTargetAction="toggle"
+            aria-controls="site-menu"
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path
+                d="M4 6h16M4 12h16M4 18h16"
+                stroke="currentColor"
+                strokeWidth="2"
+                strokeLinecap="round"
+              />
+            </svg>
+            <span>Menu</span>
+          </button>
 
-      <nav>
-        <NavLink to="/dashboard" style={linkStyle}>
-          Dashboard
-        </NavLink>
-        <NavLink to="/income" style={linkStyle}>
-          Income
-        </NavLink>
-        <NavLink to="/expense" style={linkStyle}>
-          Expense
-        </NavLink>
-      </nav>
+          <ul id="site-menu" ref={menuRef} className="site-menu">
+            <li>
+              <NavLink to="/dashboard" className="nav-link" onClick={closeMobileMenu}>
+                Dashboard
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/income" className="nav-link" onClick={closeMobileMenu}>
+                Income
+              </NavLink>
+            </li>
+            <li>
+              <NavLink to="/expense" className="nav-link" onClick={closeMobileMenu}>
+                Expenses
+              </NavLink>
+            </li>
 
-      <button
-        onClick={logout}
-        style={{
-          width: "100%",
-          padding: "10px",
-          marginTop: "24px",
-          cursor: "pointer",
-          background: "#ef4444",
-          color: "white",
-          border: "none",
-          borderRadius: "6px",
-          fontWeight: "bold",
-        }}
-      >
-        Logout
-      </button>
-    </div>
+            <li className="sidebar-footer">
+              {user && (
+                <div className="user-badge">
+                  <strong>{user.full_name}</strong>
+                  <span>{user.email}</span>
+                </div>
+              )}
+              <button type="button" onClick={logout} className="logout-button">
+                Logout
+              </button>
+            </li>
+          </ul>
+        </nav>
+      </div>
+    </header>
   );
 }
 

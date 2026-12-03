@@ -1,27 +1,24 @@
-function SummaryCard({ title, amount, color }) {
-    return (
-        <div
-            style={{
-                background: "white",
-                padding: "20px",
-                borderRadius: "10px",
-                width: "250px",
-                boxShadow: "0 3px 10px rgba(0,0,0,0.15)",
-                borderTop: `6px solid ${color}`
-            }}
-        >
-            <h3>{title}</h3>
+function formatCurrency(value) {
+  return Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
 
-            <h1
-                style={{
-                    color: color,
-                    marginTop: "10px"
-                }}
-            >
-                ₹ {amount}
-            </h1>
-        </div>
-    );
+function SummaryCard({ title, amount, color }) {
+  return (
+    <div
+      className="summary-card"
+      style={{
+        borderTop: `4px solid ${color}`,
+      }}
+    >
+      <div className="summary-card-label">{title}</div>
+      <div className="summary-card-amount" style={{ color }}>
+        ₹ {formatCurrency(amount)}
+      </div>
+    </div>
+  );
 }
 
 export default SummaryCard;

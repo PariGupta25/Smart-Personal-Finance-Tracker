@@ -33,7 +33,8 @@ async function addIncome(req, res) {
 async function getAllIncome(req, res) {
     try {
         const user_id = req.user.user_id;
-        const income = await incomeModel.getAllIncome(user_id);
+        const { month } = req.query;
+        const income = await incomeModel.getAllIncome(user_id, month);
 
         res.status(200).json(income);
     } catch (err) {

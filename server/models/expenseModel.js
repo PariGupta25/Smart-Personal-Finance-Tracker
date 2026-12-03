@@ -1,13 +1,17 @@
 const db = require("../config/db");
 
-async function addExpense(
-    user_id,
-    category,
-    amount,
-    expense_date,
-    notes
-) {
+function buildMonthFilter(column, month) {
+    if (month && /^\d{4}-\d{2}$/.test(month)) {
+        const startDate = `${month}-01`;
+        return {
+            clause: `AND ${column} >= ? AND ${column} < DATE_ADD(?, INTERVAL 1 MONTH)`,
+            params: [startDate, startDate]
+        };
+    }
+    return { clause: "", params: [] };
+}
 
+async function addExpense(user_id, category, amount, expense_date, notes) {
     const sql = `
         INSERT INTO expense
         (user_id, category, amount, expense_date, notes)
@@ -24,22 +28,21 @@ async function addExpense(
 
     return result;
 }
-async function getAllExpenses(user_id) {
 
+async function getAllExpenses(user_id, month) {
+    const { clause, params } = buildMonthFilter("expense_date", month);
     const sql = `
         SELECT *
         FROM expense
-        WHERE user_id = ?
-        ORDER BY expense_date DESC
+        WHERE user_id = ? ${clause}
+        ORDER BY expense_date DESC, expense_id DESC
     `;
 
-    const [rows] = await db.execute(sql, [user_id]);
-
+    const [rows] = await db.execute(sql, [user_id, ...params]);
     return rows;
 }
 
 async function updateExpense(expense_id, user_id, category, amount, expense_date, notes) {
-
     const sql = `
         UPDATE expense
         SET category = ?,
@@ -63,18 +66,13 @@ async function updateExpense(expense_id, user_id, category, amount, expense_date
 }
 
 async function deleteExpense(expense_id, user_id) {
-
     const sql = `
         DELETE FROM expense
         WHERE expense_id = ?
         AND user_id = ?
     `;
 
-    const [result] = await db.execute(sql, [
-        expense_id,
-        user_id
-    ]);
-
+    const [result] = await db.execute(sql, [expense_id, user_id]);
     return result;
 }
 

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useState } from "react";
 import Sidebar from "./Sidebar";
 import api from "../services/api";
 import "../styles/Dashboard.css";
@@ -17,6 +17,21 @@ function formatDate(value) {
   return String(value).substring(0, 10);
 }
 
+function formatCurrency(value) {
+  return Number(value || 0).toLocaleString("en-IN", {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 2,
+  });
+}
+
+function escapeCsvCell(value) {
+  const str = String(value ?? "");
+  if (/[",\n]/.test(str)) {
+    return `"${str.replaceAll('"', '""')}"`;
+  }
+  return str;
+}
+
 function TransactionManager({
   title,
   endpoint,
@@ -24,39 +39,53 @@ function TransactionManager({
   labelField,
   labelTitle,
   dateField,
+  suggestions = [],
 }) {
   const initialForm = {
     [labelField]: "",
     amount: "",
-    [dateField]: "",
+    [dateField]: new Date().toISOString().slice(0, 10),
     notes: "",
   };
 
   const [items, setItems] = useState([]);
   const [editingId, setEditingId] = useState(null);
+  const [month, setMonth] = useState("");
   const [form, setForm] = useState(initialForm);
   const [statusMessage, setStatusMessage] = useState(null);
   const [errorMessage, setErrorMessage] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const fetchItems = useCallback(async () => {
-    try {
-      const response = await api.get(`/${endpoint}/all`);
-      setItems(Array.isArray(response.data) ? response.data : []);
-      setErrorMessage(null);
-    } catch (err) {
-      setErrorMessage(
-        getErrorMessage(err, `Failed to load ${title.toLowerCase()} records.`)
-      );
-    }
-  }, [endpoint, title]);
+  const datalistId = useId();
+  const labelInputId = useId();
+  const amountInputId = useId();
+  const dateInputId = useId();
+  const notesInputId = useId();
+  const monthInputId = useId();
+
+  const fetchItems = useCallback(
+    async (selectedMonth = month) => {
+      try {
+        const query = selectedMonth ? `?month=${encodeURIComponent(selectedMonth)}` : "";
+        const response = await api.get(`/${endpoint}/all${query}`);
+        setItems(Array.isArray(response.data) ? response.data : []);
+        setErrorMessage(null);
+      } catch (err) {
+        setErrorMessage(
+          getErrorMessage(err, `Failed to load ${title.toLowerCase()} records.`)
+        );
+      }
+    },
+    [endpoint, month, title]
+  );
 
   useEffect(() => {
     let active = true;
 
     async function loadItems() {
       try {
-        const response = await api.get(`/${endpoint}/all`);
+        const query = month ? `?month=${encodeURIComponent(month)}` : "";
+        const response = await api.get(`/${endpoint}/all${query}`);
         if (active) {
           setItems(Array.isArray(response.data) ? response.data : []);
           setErrorMessage(null);
@@ -78,10 +107,15 @@ function TransactionManager({
     return () => {
       active = false;
     };
-  }, [endpoint, title]);
+  }, [endpoint, month, title]);
 
   function resetForm() {
-    setForm(initialForm);
+    setForm({
+      [labelField]: "",
+      amount: "",
+      [dateField]: new Date().toISOString().slice(0, 10),
+      notes: "",
+    });
     setEditingId(null);
   }
 
@@ -108,9 +142,11 @@ function TransactionManager({
       }
 
       resetForm();
-      await fetchItems();
+      await fetchItems(month);
     } catch (err) {
-      setErrorMessage(getErrorMessage(err, `Failed to save ${title.toLowerCase()}.`));
+      setErrorMessage(
+        getErrorMessage(err, `Failed to save ${title.toLowerCase()}.`)
+      );
     } finally {
       setLoading(false);
     }
@@ -126,9 +162,11 @@ function TransactionManager({
         resetForm();
       }
       setStatusMessage(`${title} deleted successfully.`);
-      await fetchItems();
+      await fetchItems(month);
     } catch (err) {
-      setErrorMessage(getErrorMessage(err, `Failed to delete ${title.toLowerCase()}.`));
+      setErrorMessage(
+        getErrorMessage(err, `Failed to delete ${title.toLowerCase()}.`)
+      );
     }
   }
 
@@ -144,193 +182,247 @@ function TransactionManager({
     });
   }
 
-  const inputStyle = {
-    width: "100%",
-    maxWidth: "400px",
-    padding: "10px",
-    marginBottom: "12px",
-    border: "1px solid #cbd5e1",
-    borderRadius: "6px",
-    display: "block",
-  };
+  function exportCsv() {
+    const headers = [labelTitle, "Amount", "Date", "Notes"];
+    const rows = items.map((item) => [
+      escapeCsvCell(item[labelField]),
+      escapeCsvCell(item.amount),
+      escapeCsvCell(formatDate(item[dateField])),
+      escapeCsvCell(item.notes || ""),
+    ]);
+
+    const csvContent = [
+      headers.join(","),
+      ...rows.map((row) => row.join(",")),
+    ].join("\n");
+
+    const blob = new Blob([csvContent], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `${endpoint}-${month || "all"}.csv`;
+    link.click();
+    URL.revokeObjectURL(url);
+  }
+
+  const totalAmount = items.reduce(
+    (sum, item) => sum + Number(item.amount || 0),
+    0
+  );
 
   return (
-    <>
+    <div className="app-shell">
       <Sidebar />
 
-      <div className="dashboard-container">
-        <h1 className="dashboard-title">{title}</h1>
+      <main className="dashboard-container">
+        <div className="page-header">
+          <div>
+            <h1 className="dashboard-title">{title}</h1>
+            <p className="page-subtitle">
+              Total ({month || "All Time"}): <strong>₹ {formatCurrency(totalAmount)}</strong>
+            </p>
+          </div>
+
+          <div className="toolbar">
+            <label className="month-filter" htmlFor={monthInputId}>
+              <span>Month</span>
+              <input
+                id={monthInputId}
+                type="month"
+                value={month}
+                onChange={(e) => setMonth(e.target.value)}
+              />
+            </label>
+            {month && (
+              <button
+                type="button"
+                className="btn btn-secondary"
+                onClick={() => setMonth("")}
+              >
+                All Time
+              </button>
+            )}
+            <button
+              type="button"
+              className="btn btn-secondary"
+              onClick={exportCsv}
+              disabled={items.length === 0}
+            >
+              Export CSV
+            </button>
+          </div>
+        </div>
 
         {statusMessage && (
-          <div
-            style={{
-              padding: "10px 14px",
-              marginBottom: "16px",
-              background: "#dcfce7",
-              color: "#166534",
-              borderRadius: "6px",
-              maxWidth: "400px",
-            }}
-          >
+          <div className="banner banner-success" role="status">
             {statusMessage}
           </div>
         )}
 
         {errorMessage && (
-          <div
-            style={{
-              padding: "10px 14px",
-              marginBottom: "16px",
-              background: "#fee2e2",
-              color: "#991b1b",
-              borderRadius: "6px",
-              maxWidth: "400px",
-            }}
-          >
+          <div className="banner banner-error" role="alert">
             {errorMessage}
           </div>
         )}
 
-        <form onSubmit={handleSubmit}>
-          <input
-            type="text"
-            placeholder={labelTitle}
-            value={form[labelField]}
-            onChange={(e) =>
-              setForm({ ...form, [labelField]: e.target.value })
-            }
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="number"
-            placeholder="Amount"
-            step="0.01"
-            min="0.01"
-            value={form.amount}
-            onChange={(e) => setForm({ ...form, amount: e.target.value })}
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="date"
-            value={form[dateField]}
-            onChange={(e) =>
-              setForm({ ...form, [dateField]: e.target.value })
-            }
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="text"
-            placeholder="Notes (optional)"
-            value={form.notes}
-            onChange={(e) => setForm({ ...form, notes: e.target.value })}
-            style={inputStyle}
-          />
-
-          <div style={{ display: "flex", gap: "10px", marginBottom: "28px" }}>
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                padding: "10px 18px",
-                background: "#2563eb",
-                color: "white",
-                border: "none",
-                borderRadius: "6px",
-                cursor: "pointer",
-              }}
-            >
-              {loading
-                ? "Saving..."
-                : editingId
-                  ? `Update ${title}`
-                  : `Add ${title}`}
-            </button>
-
-            {editingId && (
-              <button
-                type="button"
-                onClick={resetForm}
-                style={{
-                  padding: "10px 18px",
-                  background: "#64748b",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "6px",
-                  cursor: "pointer",
-                }}
-              >
-                Cancel
-              </button>
-            )}
+        <section className="section-card">
+          <div className="section-header">
+            <h2 className="section-title">
+              {editingId ? `Edit ${title}` : `Add New ${title}`}
+            </h2>
           </div>
-        </form>
 
-        <table>
-          <thead>
-            <tr>
-              <th>{labelTitle}</th>
-              <th>Amount</th>
-              <th>Date</th>
-              <th>Notes</th>
-              <th>Action</th>
-            </tr>
-          </thead>
+          <form className="transaction-form" onSubmit={handleSubmit}>
+            <div className="form-field">
+              <label htmlFor={labelInputId}>{labelTitle}</label>
+              <input
+                id={labelInputId}
+                type="text"
+                list={suggestions.length > 0 ? datalistId : undefined}
+                placeholder={`Enter ${labelTitle.toLowerCase()}`}
+                value={form[labelField]}
+                onChange={(e) =>
+                  setForm({ ...form, [labelField]: e.target.value })
+                }
+                required
+              />
+              {suggestions.length > 0 && (
+                <datalist id={datalistId}>
+                  {suggestions.map((opt) => (
+                    <option key={opt} value={opt} />
+                  ))}
+                </datalist>
+              )}
+            </div>
 
-          <tbody>
-            {items.length === 0 ? (
-              <tr>
-                <td colSpan="5">No {title.toLowerCase()} records found.</td>
-              </tr>
-            ) : (
-              items.map((item) => (
-                <tr key={item[idField]}>
-                  <td>{item[labelField]}</td>
-                  <td>₹ {item.amount}</td>
-                  <td>{formatDate(item[dateField])}</td>
-                  <td>{item.notes || "-"}</td>
-                  <td>
-                    <button
-                      onClick={() => handleEdit(item)}
-                      style={{
-                        background: "green",
-                        color: "white",
-                        border: "none",
-                        padding: "6px 12px",
-                        marginRight: "10px",
-                        borderRadius: "5px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Edit
-                    </button>
+            <div className="form-field">
+              <label htmlFor={amountInputId}>Amount (₹)</label>
+              <input
+                id={amountInputId}
+                type="number"
+                placeholder="0.00"
+                step="0.01"
+                min="0.01"
+                value={form.amount}
+                onChange={(e) => setForm({ ...form, amount: e.target.value })}
+                required
+              />
+            </div>
 
-                    <button
-                      onClick={() => handleDelete(item[idField])}
-                      style={{
-                        background: "red",
-                        color: "white",
-                        border: "none",
-                        padding: "6px 12px",
-                        borderRadius: "5px",
-                        cursor: "pointer",
-                      }}
-                    >
-                      Delete
-                    </button>
-                  </td>
+            <div className="form-field">
+              <label htmlFor={dateInputId}>Date</label>
+              <input
+                id={dateInputId}
+                type="date"
+                value={form[dateField]}
+                onChange={(e) =>
+                  setForm({ ...form, [dateField]: e.target.value })
+                }
+                required
+              />
+            </div>
+
+            <div className="form-field">
+              <label htmlFor={notesInputId}>Notes (optional)</label>
+              <input
+                id={notesInputId}
+                type="text"
+                placeholder="Add a note..."
+                value={form.notes}
+                onChange={(e) => setForm({ ...form, notes: e.target.value })}
+              />
+            </div>
+
+            <div className="form-actions">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                disabled={loading}
+              >
+                {loading
+                  ? "Saving..."
+                  : editingId
+                    ? `Update ${title}`
+                    : `Add ${title}`}
+              </button>
+
+              {editingId && (
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={resetForm}
+                >
+                  Cancel
+                </button>
+              )}
+            </div>
+          </form>
+        </section>
+
+        <section className="section-card">
+          <div className="section-header">
+            <h2 className="section-title">{title} History</h2>
+          </div>
+
+          <div
+            tabIndex={0}
+            role="region"
+            aria-label={`${title} records table`}
+            className="table-wrapper"
+          >
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>{labelTitle}</th>
+                  <th>Amount</th>
+                  <th>Date</th>
+                  <th>Notes</th>
+                  <th>Action</th>
                 </tr>
-              ))
-            )}
-          </tbody>
-        </table>
-      </div>
-    </>
+              </thead>
+
+              <tbody>
+                {items.length === 0 ? (
+                  <tr>
+                    <td colSpan="5">
+                      No {title.toLowerCase()} records found.
+                    </td>
+                  </tr>
+                ) : (
+                  items.map((item) => (
+                    <tr key={item[idField]}>
+                      <td data-label={labelTitle}>{item[labelField]}</td>
+                      <td data-label="Amount">₹ {formatCurrency(item.amount)}</td>
+                      <td data-label="Date">{formatDate(item[dateField])}</td>
+                      <td data-label="Notes">{item.notes || "-"}</td>
+                      <td data-label="Action">
+                        <div className="table-actions">
+                          <button
+                            type="button"
+                            className="btn btn-success"
+                            onClick={() => handleEdit(item)}
+                          >
+                            Edit
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn btn-danger"
+                            onClick={() => handleDelete(item[idField])}
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </main>
+    </div>
   );
 }
 

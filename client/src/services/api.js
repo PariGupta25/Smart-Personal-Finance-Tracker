@@ -21,6 +21,7 @@ api.interceptors.response.use(
 
     if ((status === 401 || status === 403) && !isAuthRequest) {
       localStorage.removeItem("token");
+      localStorage.removeItem("user");
       if (window.location.pathname !== "/") {
         window.location.href = "/";
       }

@@ -11,9 +11,11 @@ const store = {
     users: [],
     income: [],
     expense: [],
+    budgets: [],
     nextUserId: 1,
     nextIncomeId: 1,
-    nextExpenseId: 1
+    nextExpenseId: 1,
+    nextBudgetId: 1
 };
 
 function assertNoUndefinedParams(params) {
@@ -22,6 +24,11 @@ function assertNoUndefinedParams(params) {
             throw new Error("Bind parameters must not contain undefined.");
         }
     }
+}
+
+function matchesMonth(dateStr, monthStart) {
+    if (!monthStart) return true;
+    return String(dateStr).slice(0, 7) === String(monthStart).slice(0, 7);
 }
 
 db.query = async (sql) => {
@@ -62,8 +69,12 @@ db.execute = async (sql, params = []) => {
     }
 
     if (normalized.startsWith("SELECT * FROM income WHERE user_id = ?")) {
-        const [user_id] = params;
-        return [store.income.filter((r) => r.user_id === user_id)];
+        const [user_id, monthStart] = params;
+        return [
+            store.income.filter(
+                (r) => r.user_id === user_id && matchesMonth(r.income_date, monthStart)
+            )
+        ];
     }
 
     if (normalized.startsWith("UPDATE income SET")) {
@@ -103,8 +114,12 @@ db.execute = async (sql, params = []) => {
     }
 
     if (normalized.startsWith("SELECT * FROM expense WHERE user_id = ?")) {
-        const [user_id] = params;
-        return [store.expense.filter((r) => r.user_id === user_id)];
+        const [user_id, monthStart] = params;
+        return [
+            store.expense.filter(
+                (r) => r.user_id === user_id && matchesMonth(r.expense_date, monthStart)
+            )
+        ];
     }
 
     if (normalized.startsWith("UPDATE expense SET")) {
@@ -126,20 +141,89 @@ db.execute = async (sql, params = []) => {
         return [{ affectedRows: before - store.expense.length }];
     }
 
-    if (normalized.includes("SUM(amount)") && normalized.includes("FROM income")) {
+    if (normalized.startsWith("INSERT INTO budgets")) {
+        const [user_id, category, monthly_limit] = params;
+        const existing = store.budgets.find(
+            (b) => b.user_id === user_id && b.category === category
+        );
+        if (existing) {
+            existing.monthly_limit = monthly_limit;
+            return [{ insertId: existing.budget_id, affectedRows: 2 }];
+        }
+        const row = {
+            budget_id: store.nextBudgetId++,
+            user_id,
+            category,
+            monthly_limit
+        };
+        store.budgets.push(row);
+        return [{ insertId: row.budget_id, affectedRows: 1 }];
+    }
+
+    if (normalized.startsWith("SELECT budget_id, category, monthly_limit FROM budgets")) {
         const [user_id] = params;
+        return [store.budgets.filter((b) => b.user_id === user_id)];
+    }
+
+    if (normalized.startsWith("DELETE FROM budgets WHERE budget_id = ?")) {
+        const [budget_id, user_id] = params;
+        const before = store.budgets.length;
+        store.budgets = store.budgets.filter(
+            (b) => !(b.budget_id === Number(budget_id) && b.user_id === user_id)
+        );
+        return [{ affectedRows: before - store.budgets.length }];
+    }
+
+    if (normalized.includes("SUM(amount)") && normalized.includes("FROM income")) {
+        const [user_id, monthStart] = params;
         const totalIncome = store.income
-            .filter((r) => r.user_id === user_id)
+            .filter((r) => r.user_id === user_id && matchesMonth(r.income_date, monthStart))
             .reduce((sum, r) => sum + Number(r.amount), 0);
         return [[{ totalIncome }]];
     }
 
+    if (normalized.includes("GROUP BY category") && normalized.includes("FROM expense")) {
+        const [user_id, monthStart] = params;
+        const grouped = new Map();
+        for (const row of store.expense) {
+            if (row.user_id === user_id && matchesMonth(row.expense_date, monthStart)) {
+                grouped.set(row.category, (grouped.get(row.category) || 0) + Number(row.amount));
+            }
+        }
+        return [
+            [...grouped.entries()].map(([category, total]) => ({ category, total }))
+        ];
+    }
+
     if (normalized.includes("SUM(amount)") && normalized.includes("FROM expense")) {
-        const [user_id] = params;
+        const [user_id, monthStart] = params;
         const totalExpense = store.expense
-            .filter((r) => r.user_id === user_id)
+            .filter((r) => r.user_id === user_id && matchesMonth(r.expense_date, monthStart))
             .reduce((sum, r) => sum + Number(r.amount), 0);
         return [[{ totalExpense }]];
+    }
+
+    if (normalized.includes("FROM budgets b LEFT JOIN expense e")) {
+        const [budgetStart, , user_id] = params;
+        const rows = store.budgets
+            .filter((b) => b.user_id === user_id)
+            .map((b) => {
+                const spent = store.expense
+                    .filter(
+                        (e) =>
+                            e.user_id === user_id &&
+                            e.category === b.category &&
+                            matchesMonth(e.expense_date, budgetStart)
+                    )
+                    .reduce((sum, e) => sum + Number(e.amount), 0);
+                return {
+                    budget_id: b.budget_id,
+                    category: b.category,
+                    monthly_limit: b.monthly_limit,
+                    spent
+                };
+            });
+        return [rows];
     }
 
     throw new Error(`Unhandled SQL in test mock: ${normalized}`);
@@ -216,6 +300,7 @@ test("Auth registration, duplicate prevention, and login", async () => {
     assert.equal(loginRes.status, 200);
     const loginData = await loginRes.json();
     assert.ok(loginData.token);
+    assert.equal(loginData.user.full_name, "Test User");
     token = loginData.token;
 });
 
@@ -230,7 +315,6 @@ test("Rejects missing or malformed Bearer tokens with 401", async () => {
 });
 
 test("Income CRUD, validation, and error handling", async () => {
-    // Missing fields rejected cleanly
     const badAdd = await fetch(`${baseUrl}/api/income/add`, {
         method: "POST",
         headers: {
@@ -241,7 +325,6 @@ test("Income CRUD, validation, and error handling", async () => {
     });
     assert.equal(badAdd.status, 400);
 
-    // Add without optional notes (must not fail on undefined bind parameter)
     const addRes = await fetch(`${baseUrl}/api/income/add`, {
         method: "POST",
         headers: {
@@ -258,7 +341,6 @@ test("Income CRUD, validation, and error handling", async () => {
     const addData = await addRes.json();
     assert.equal(addData.income_id, 1);
 
-    // List
     const listRes = await fetch(`${baseUrl}/api/income/all`, {
         headers: { Authorization: `Bearer ${token}` }
     });
@@ -267,7 +349,6 @@ test("Income CRUD, validation, and error handling", async () => {
     assert.equal(rows.length, 1);
     assert.equal(rows[0].source, "Salary");
 
-    // Update
     const updRes = await fetch(`${baseUrl}/api/income/update/1`, {
         method: "PUT",
         headers: {
@@ -283,7 +364,6 @@ test("Income CRUD, validation, and error handling", async () => {
     });
     assert.equal(updRes.status, 200);
 
-    // Delete DB error returns 500 JSON instead of crashing with alert is not defined
     const errDelRes = await fetch(`${baseUrl}/api/income/delete/trigger-db-error`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` }
@@ -292,7 +372,6 @@ test("Income CRUD, validation, and error handling", async () => {
     const errDelData = await errDelRes.json();
     assert.equal(errDelData.error, "Simulated DB failure");
 
-    // Delete valid row
     const delRes = await fetch(`${baseUrl}/api/income/delete/1`, {
         method: "DELETE",
         headers: { Authorization: `Bearer ${token}` }
@@ -300,7 +379,7 @@ test("Income CRUD, validation, and error handling", async () => {
     assert.equal(delRes.status, 200);
 });
 
-test("Expense CRUD and Dashboard summary", async () => {
+test("Expense CRUD, budgets, month filtering, and dashboard breakdown", async () => {
     await fetch(`${baseUrl}/api/income/add`, {
         method: "POST",
         headers: {
@@ -328,14 +407,49 @@ test("Expense CRUD and Dashboard summary", async () => {
     });
     assert.equal(addExp.status, 201);
 
-    const summaryRes = await fetch(`${baseUrl}/api/dashboard/summary`, {
+    const setBudget = await fetch(`${baseUrl}/api/budgets/set`, {
+        method: "POST",
+        headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`
+        },
+        body: JSON.stringify({
+            category: "Groceries",
+            monthly_limit: 5000
+        })
+    });
+    assert.equal(setBudget.status, 200);
+
+    const summaryRes = await fetch(`${baseUrl}/api/dashboard/summary?month=2026-12`, {
         headers: { Authorization: `Bearer ${token}` }
     });
     assert.equal(summaryRes.status, 200);
     const summary = await summaryRes.json();
-    assert.deepEqual(summary, {
-        totalIncome: 10000,
-        totalExpense: 2500,
-        balance: 7500
+    assert.equal(summary.totalIncome, 10000);
+    assert.equal(summary.totalExpense, 2500);
+    assert.equal(summary.balance, 7500);
+    assert.deepEqual(summary.categoryBreakdown, [
+        { category: "Groceries", total: 2500 }
+    ]);
+    assert.deepEqual(summary.budgetStatus, [
+        {
+            budget_id: 1,
+            category: "Groceries",
+            monthly_limit: 5000,
+            spent: 2500
+        }
+    ]);
+
+    const otherMonthRes = await fetch(`${baseUrl}/api/dashboard/summary?month=2026-01`, {
+        headers: { Authorization: `Bearer ${token}` }
     });
+    const otherMonth = await otherMonthRes.json();
+    assert.equal(otherMonth.totalIncome, 0);
+    assert.equal(otherMonth.totalExpense, 0);
+
+    const delBudget = await fetch(`${baseUrl}/api/budgets/delete/1`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${token}` }
+    });
+    assert.equal(delBudget.status, 200);
 });

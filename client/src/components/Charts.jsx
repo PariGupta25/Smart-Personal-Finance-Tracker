@@ -7,7 +7,6 @@ import {
   Tooltip,
   Legend,
 } from "chart.js";
-
 import { Bar } from "react-chartjs-2";
 
 ChartJS.register(
@@ -26,36 +25,35 @@ function Charts({ totalIncome, totalExpense }) {
       {
         label: "Amount (₹)",
         data: [totalIncome, totalExpense],
-        backgroundColor: ["#16a34a", "#dc2626"],
-        borderRadius: 6,
+        backgroundColor: ["#10b981", "#ef4444"],
+        borderRadius: 8,
+        maxBarThickness: 72,
       },
     ],
   };
 
   return (
-    <div
-      style={{
-        width: "100%",
-        maxWidth: "700px",
-        marginTop: "40px",
-      }}
-    >
+    <section className="section-card">
+      <div className="section-header">
+        <h2 className="section-title">Income vs Expense</h2>
+      </div>
       <Bar
         data={data}
         options={{
           responsive: true,
           plugins: {
             legend: {
-              position: "top",
+              display: false,
             },
-            title: {
-              display: true,
-              text: "Income vs Expense",
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
             },
           },
         }}
       />
-    </div>
+    </section>
   );
 }
 
