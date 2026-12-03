@@ -10,8 +10,12 @@ const db = require("./config/db");
 
 const app = express();
 
+const allowedOrigins = process.env.CLIENT_URL
+    ? process.env.CLIENT_URL.split(",").map((origin) => origin.trim()).filter(Boolean)
+    : null;
+
 // Middleware
-app.use(cors());
+app.use(cors(allowedOrigins && allowedOrigins.length > 0 ? { origin: allowedOrigins } : undefined));
 app.use(express.json());
 
 // API Routes
